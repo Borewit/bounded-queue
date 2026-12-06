@@ -1,8 +1,62 @@
-[![CI](https://github.com/Borewit/bounded-queue/actions/workflows/ci.yml/badge.svg)](https://github.com/Borewit/bounded-queue/actions/workflows/ci.yml)
 [![NPM version](https://badge.fury.io/js/bounded-queue.svg)](https://npmjs.org/package/bounded-queue)
-[![npm downloads](http://img.shields.io/npm/dm/bounded-queue.svg)](https://npmcharts.com/compare/bounded-queue?start=356)
 
 # bounded-queue
+
+> [!WARNING]
+> **This package is deprecated and no longer maintained.**
+> Use a Node.js [`Readable`](https://nodejs.org/api/stream.html#streamreadablefromiterable-options) stream instead, see [Alternative](#alternative).
+
+## Alternative
+
+What `bounded-queue` does is built into Node.js: a `Readable` stream reads ahead from the producer, up to `highWaterMark` items, while the consumer is busy.
+No dependency is required.
+
+Write the producer as an async generator, and consume the stream with `for await`:
+
+```js
+import {Readable} from 'node:stream';
+
+/**
+ * Producer
+ */
+async function* readRecords() {
+  while (dbA.moreRecordsAvailable()) {
+    yield await dbA.readRecord(); // expensive async read (produce) operation
+  }
+}
+
+// Buffer a maximum of 3 records
+const records = Readable.from(readRecords(), {highWaterMark: 3});
+
+for await (const record of records) {
+  // Consumer
+  await dbB.writeRecord(record); // expensive async write (consume) operation
+}
+```
+
+This is the equivalent of:
+
+```js
+await queue(3, () => {
+  return dbA.moreRecordsAvailable() ? dbA.readRecord() : null;
+}, record => {
+  return dbB.writeRecord(record);
+});
+```
+
+Differences, compared to `bounded-queue`:
+
+- The end of the production is indicated by returning from the generator, instead of resolving `null`.
+- If the consumer throws, the stream is destroyed and the producer is stopped.
+  With `bounded-queue` the producer keeps running until the queue is full.
+- If the producer throws, the error is thrown from the `for await` loop.
+
+Other options:
+
+- In the browser, or other runtimes without `node:stream`: a [`ReadableStream`](https://developer.mozilla.org/docs/Web/API/ReadableStream) with a `pull()` function and a `highWaterMark`.
+- To run multiple consumers concurrently: [`p-map`](https://www.npmjs.com/package/p-map), or [`readable.map()`](https://nodejs.org/api/stream.html#readablemapfn-options) with the `concurrency` option.
+
+The documentation below is kept for existing users.
 
 `bounded-queue` helps solves the [producer–consumer problem](https://en.wikipedia.org/wiki/Producer%E2%80%93consumer_problem).
 
